@@ -10,6 +10,7 @@
 (define-constant err-booking-confirmed (err u106))
 (define-constant err-payment-released (err u107))
 (define-constant err-invalid-status (err u108))
+(define-constant err-time-slot-unavailable (err u109))
 
 (define-data-var next-chef-id uint u1)
 (define-data-var next-booking-id uint u1)
@@ -63,6 +64,11 @@
   }
 )
 
+(define-map chef-unavailable-slots
+  { chef-id: uint, time-slot: uint }
+  { is-unavailable: bool }
+)
+
 (define-read-only (get-chef (chef-id uint))
   (map-get? chefs { chef-id: chef-id })
 )
@@ -89,6 +95,10 @@
 
 (define-read-only (get-next-booking-id)
   (var-get next-booking-id)
+)
+
+(define-read-only (is-chef-available (chef-id uint) (time-slot uint))
+  (is-none (map-get? chef-unavailable-slots { chef-id: chef-id, time-slot: time-slot }))
 )
 
 (define-public (register-chef (name (string-ascii 64)) (cuisine-type (string-ascii 32)) (price-per-hour uint))
@@ -172,6 +182,7 @@
     (asserts! (get active chef) err-unauthorized)
     (asserts! (> duration-hours u0) err-invalid-amount)
     (asserts! (> start-time current-block) err-booking-expired)
+    (asserts! (is-chef-available chef-id start-time) err-time-slot-unavailable)
     
     (try! (stx-transfer? total-amount tx-sender (as-contract tx-sender)))
     
@@ -371,6 +382,31 @@
     )
     
     (map-delete escrow-balance { booking-id: booking-id })
+    (ok true)
+  )
+)
+
+(define-public (mark-time-unavailable (time-slot uint))
+  (let
+    (
+      (chef-data (unwrap! (get-chef-by-owner tx-sender) err-not-found))
+      (chef-id (get chef-id chef-data))
+    )
+    (map-set chef-unavailable-slots
+      { chef-id: chef-id, time-slot: time-slot }
+      { is-unavailable: true }
+    )
+    (ok true)
+  )
+)
+
+(define-public (mark-time-available (time-slot uint))
+  (let
+    (
+      (chef-data (unwrap! (get-chef-by-owner tx-sender) err-not-found))
+      (chef-id (get chef-id chef-data))
+    )
+    (map-delete chef-unavailable-slots { chef-id: chef-id, time-slot: time-slot })
     (ok true)
   )
 )
